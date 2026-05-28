@@ -1,0 +1,899 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Soccer Unders — Low-Scoring Filter System</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --panel: #ffffff;
+    --panel-2: #f1f4f9;
+    --panel-3: #e6ecf4;
+    --border: #d6dde8;
+    --border-2: #aebccf;
+    --text: #18202e;
+    --muted: #586577;
+    --dim: #8b95a6;
+    --accent: #2e7d32;
+    --good: #15803d;
+    --warn: #b45309;
+    --bad: #dc2626;
+    --live: #dc2626;
+    --info: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  header {
+    position: sticky; top: 0; z-index: 5;
+    background: linear-gradient(180deg, rgba(255,255,255,0.97), rgba(255,255,255,0.86));
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+  }
+  .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 17px; letter-spacing: 0.3px; }
+  h1 .sub { color: var(--muted); font-weight: 400; margin-left: 8px; font-size: 14px; }
+  .grow { flex: 1; }
+  input[type=date], input[type=text], button, select {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font: inherit; cursor: pointer;
+    color-scheme: light;
+  }
+  input[type=text] { cursor: text; }
+  button:hover, select:hover, input[type=date]:hover { border-color: var(--border-2); }
+  button.primary { background: #1f5135; border-color: #2e6b48; color: #fff; }
+  button.primary:hover { background: #2e6b48; }
+  button.toggle.on { background: #1f5135; border-color: #2e6b48; color: #fff; }
+  button.line.on { background: #1d4ed8; border-color: #2563eb; color: #fff; }
+  label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--muted); font-size: 13px; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  main { padding: 16px 20px 60px; max-width: 1400px; margin: 0 auto; }
+  .status { padding: 30px; text-align: center; color: var(--muted); }
+  .status.err { color: var(--bad); }
+  .summary-bar {
+    display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
+    margin-bottom: 14px; padding: 10px 14px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  }
+  .summary-bar .stat-big { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .summary-bar .stat-lbl { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  .summary-cell { display: flex; flex-direction: column; }
+  .summary-cell.qual .stat-big { color: var(--good); }
+  .grid {
+    display: grid; gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(460px, 1fr));
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; transition: border-color .15s, box-shadow .15s;
+    box-shadow: 0 1px 3px rgba(20,30,50,0.06);
+  }
+  .card:hover { box-shadow: 0 2px 8px rgba(20,30,50,0.10); border-color: var(--border-2); }
+  .card.qualifies { border-color: #2e6b48; box-shadow: 0 0 0 1px rgba(46,107,72,0.25); }
+  .card.live { border-color: var(--live); box-shadow: 0 0 0 1px rgba(239,68,68,0.25); }
+  .card.final { opacity: 0.85; }
+  .card-head {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 14px; background: var(--panel-2); border-bottom: 1px solid var(--border);
+  }
+  .pill {
+    font-size: 11px; letter-spacing: 0.3px;
+    padding: 2px 8px; border-radius: 999px;
+    color: var(--muted); border: 1px solid var(--border); background: rgba(20,30,50,0.03);
+    white-space: nowrap;
+  }
+  .pill.live { color: #fff; background: var(--live); border-color: var(--live); text-transform: uppercase; }
+  .pill.final { color: var(--muted); }
+  .pill.league { color: #fff; background: #2a3f6e; border-color: #355188; font-weight: 600; }
+  .pill.qual { color: #fff; background: var(--good); border-color: var(--good); font-weight: 600; }
+  .pill.total { color: #1d4ed8; border-color: rgba(37,99,235,.35); background: rgba(37,99,235,.07); font-weight: 600; }
+  .pill.total.over { color: var(--bad); border-color: rgba(220,38,38,.35); background: rgba(220,38,38,.06); }
+  .league-name { font-size: 12.5px; color: var(--muted); }
+  .team-row {
+    display: grid; grid-template-columns: 26px 1fr auto; gap: 12px;
+    align-items: center; padding: 12px 14px;
+  }
+  .team-row + .team-row { border-top: 1px dashed var(--border); }
+  .crest { width: 24px; height: 24px; object-fit: contain; }
+  .team-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .team-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .team-name { font-weight: 600; font-size: 14.5px; }
+  .ha-tag { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+  .team-stats { display: flex; gap: 6px; flex-wrap: wrap; }
+  .stat {
+    font-variant-numeric: tabular-nums; font-weight: 600; font-size: 11.5px;
+    padding: 2px 7px; border-radius: 6px;
+    background: rgba(20,30,50,0.04); border: 1px solid var(--border);
+    color: var(--text); display: inline-flex; align-items: center; gap: 4px;
+  }
+  .stat .lbl { color: var(--muted); font-weight: 400; }
+  .stat.good { color: var(--good); border-color: rgba(21,128,61,.35); background: rgba(21,128,61,.08); }
+  .stat.bad  { color: var(--bad);  border-color: rgba(220,38,38,.35); background: rgba(220,38,38,.08); }
+  .stat.na   { color: var(--muted); }
+  .matchscore { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 18px; }
+  .verdict {
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  }
+  .verdict.qual { background: linear-gradient(180deg, rgba(46,107,72,0.10), var(--panel)); }
+  .filters-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .fchip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11.5px; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--panel);
+  }
+  .fchip.pass { color: var(--good); border-color: rgba(21,128,61,.4); background: rgba(21,128,61,.07); }
+  .fchip.fail { color: var(--bad); border-color: rgba(220,38,38,.4); background: rgba(220,38,38,.06); }
+  .fchip.unknown { color: var(--muted); }
+  .fchip .ico { font-weight: 700; }
+  .ev-block { padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  .ev-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ev-row label { color: var(--muted); font-size: 12px; }
+  .ev-row input[type=text] { width: 90px; }
+  .ev-out { font-size: 12.5px; }
+  .ev-out b { font-variant-numeric: tabular-nums; }
+  .ev-pos { color: var(--good); font-weight: 700; }
+  .ev-neg { color: var(--bad); font-weight: 700; }
+  .expand-btn {
+    width: 100%; padding: 8px; background: var(--panel-2); border: 0; border-top: 1px solid var(--border);
+    color: var(--muted); font: inherit; cursor: pointer; text-align: center;
+  }
+  .expand-btn:hover { color: var(--text); background: var(--panel-3); }
+  .details { display: none; padding: 12px 14px; background: var(--panel-2); border-top: 1px solid var(--border); }
+  .details.open { display: block; }
+  .details h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); font-weight: 600; }
+  .details h3:first-child { margin-top: 0; }
+  .details-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .kv { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+  .kv .k { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .kv .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kv.good .v { color: var(--good); }
+  .kv.bad  .v { color: var(--bad); }
+  .formline { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+  .formdot { min-width: 30px; height: 20px; padding: 0 4px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+  .formdot.u { background: #2e6b48; }
+  .formdot.o { background: #c0392b; }
+  .h2h-list { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+  .h2h-item { display: flex; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .h2h-item .tot { font-weight: 700; }
+  .h2h-item .tot.u { color: var(--good); }
+  .h2h-item .tot.o { color: var(--bad); }
+  .model-info { margin: 24px auto 0; max-width: 960px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+  .model-info summary { font-size: 13px; color: var(--text); font-weight: 600; cursor: pointer; }
+  .model-info ul { margin: 8px 0 0 18px; padding: 0; }
+  .model-info code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 30px 20px; }
+  .src-list { color: var(--dim); font-size: 11px; margin-top: 4px; }
+  .src-list a { color: var(--dim); text-decoration: none; border-bottom: 1px dotted var(--dim); }
+  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: spin .9s linear infinite; margin: 0 auto 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .progress { margin-top: 6px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Soccer Unders <span class="sub">Low-Scoring Filter System</span></h1>
+    <span class="grow"></span>
+    <button id="prevDay" title="Previous day">&larr;</button>
+    <input type="date" id="datePicker" />
+    <button id="nextDay" title="Next day">&rarr;</button>
+    <button id="todayBtn">Today</button>
+    <button class="primary" id="refreshBtn">Refresh</button>
+  </div>
+  <div class="bar" style="margin-top:8px">
+    <span class="seg" id="lineSeg">
+      <button class="line" data-line="3.5">Under 3.5</button>
+      <button class="line" data-line="4.5">Under 4.5</button>
+    </span>
+    <span style="width:10px"></span>
+    <button class="toggle" data-lg="eng.1">EPL</button>
+    <button class="toggle" data-lg="esp.1">La Liga</button>
+    <button class="toggle" data-lg="ita.1">Serie A</button>
+    <button class="toggle" data-lg="ger.1">Bundesliga</button>
+    <button class="toggle" data-lg="fra.1">Ligue 1</button>
+    <button class="toggle" data-lg="por.1">Primeira</button>
+    <button class="toggle" data-lg="ned.1">Eredivisie</button>
+    <button class="toggle" data-lg="eng.2">Championship</button>
+    <button class="toggle" data-lg="usa.1">MLS</button>
+    <span class="grow"></span>
+    <label class="chk"><input type="checkbox" id="onlyQual" checked /> Qualifying only</label>
+    <span class="meta" id="updatedAt"></span>
+  </div>
+</header>
+<main>
+  <div id="summary" class="summary-bar" style="display:none"></div>
+  <div id="status" class="status"></div>
+  <div id="grid" class="grid"></div>
+  <footer>
+    <details class="model-info">
+      <summary>How the system works (the 4 filters) and its limits</summary>
+      <p style="margin-top:10px">Leaguewide average across major European leagues sits ~2.6–2.8 total goals/match.
+      This tool screens for slow, defensive matchups that beat your chosen under line. A match must clear
+      <b>all four</b> filters to be flagged <b>QUALIFIES</b>. Pick the line up top — each has a different target hit rate.</p>
+      <ul>
+        <li><b>Under 3.5</b> — finish with 3 or fewer goals. Target ~85% hit rate, books price it roughly -250 to -450
+          (better unit economics, standard bankrolls under $5k).</li>
+        <li><b>Under 4.5</b> — finish with 4 or fewer goals. Target ~95% hit rate, books price it deep -1000 to -2000
+          (heavy juice; compounding equity play for larger bankrolls $5k+).</li>
+      </ul>
+      <ul>
+        <li><b>Filter 1 — Low offense (&lt;1.5 GF/game):</b> <em>both</em> teams average under 1.5 goals scored per
+          game this season. Eliminates elite attacks (Man City, Real Madrid, Bayern).</li>
+        <li><b>Filter 2 — Tight defense (&lt;1.5 GA/game):</b> <em>both</em> teams average under 1.5 goals conceded
+          per game. One leaky defense gives a weak attack an easy path to a high scoreline.</li>
+        <li><b>Filter 3 — Head-to-head:</b> last 10 direct meetings. Under 4.5 needs ≥9/10 (90%) under 4.5;
+          Under 3.5 needs ≥8/10 (80%) under 3.5. Identifies structural/stylistic gridlocks.</li>
+        <li><b>Filter 4 — Recent form:</b> each team's last 5 matches must be trending under the line (majority of
+          their last 5 finished under your target). Catches mid-season tactical shifts and injuries.</li>
+      </ul>
+      <p style="margin-top:10px"><b>Sizing:</b> the system bets 2–3% of bankroll per play. Advanced bettors can stack
+      both lines on one qualified match — the Under 4.5 leg cushions variance if a 3.5 game cracks.</p>
+      <p style="margin-top:10px"><b>Known limitations:</b> GF/GA averages come from the current-season ESPN table only
+      (no xG); head-to-head uses ESPN's last ~5 seasons of fixtures (league + cup meetings the feed exposes), so some
+      clubs show fewer than 10 meetings and are graded on what's available; "trending under" form is a simple
+      majority of the last 5; hit rates (85%/95%) are the system author's tracked claims, not backtested here; no live
+      odds feed — you enter the price. Treat output as a screening tool, not betting advice.</p>
+    </details>
+    <div style="margin-top:18px">Single-file dashboard · No tracking · No backend · Host anywhere (GitHub Pages)</div>
+    <div class="src-list">
+      Data: <a href="https://www.espn.com/soccer/" target="_blank">ESPN hidden API</a> — scoreboard (fixtures &amp;
+      live scores), standings (goals for/against), team schedules (form &amp; head-to-head).
+    </div>
+  </footer>
+</main>
+
+<script>
+"use strict";
+
+// =========================================================================
+// Config & constants
+// =========================================================================
+const ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer";
+const ESPN_V2 = "https://site.api.espn.com/apis/v2/sports/soccer";
+
+const LEAGUES = {
+  "eng.1": "English Premier League",
+  "esp.1": "Spanish LALIGA",
+  "ita.1": "Italian Serie A",
+  "ger.1": "German Bundesliga",
+  "fra.1": "French Ligue 1",
+  "por.1": "Portuguese Primeira Liga",
+  "ned.1": "Dutch Eredivisie",
+  "eng.2": "English Championship",
+  "usa.1": "Major League Soccer",
+};
+
+// Leagues played over a single calendar year (Feb–Dec) rather than the European
+// Aug–May split. Their ESPN season "year" is just the calendar year.
+const CALENDAR_YEAR_LEAGUES = new Set(["usa.1"]);
+
+const GF_MAX = 1.5;          // Filter 1: goals scored per game
+const GA_MAX = 1.5;          // Filter 2: goals conceded per game
+const H2H_WINDOW = 10;       // last N direct meetings
+const FORM_WINDOW = 5;       // last N matches per team
+const HISTORY_SEASONS = 5;   // seasons of schedule to merge for H2H
+const TTL_STANDINGS = 6 * 60 * 60 * 1000;   // 6h
+const TTL_HISTORY = 12 * 60 * 60 * 1000;    // 12h
+
+// Per-line parameters (the two targeted under lines from the video)
+const LINE_CFG = {
+  "3.5": { line: 3.5, maxGoals: 3, trueProb: 0.85, h2hRatio: 0.80, h2hNeed: 8, priceHint: "-250 to -450" },
+  "4.5": { line: 4.5, maxGoals: 4, trueProb: 0.95, h2hRatio: 0.90, h2hNeed: 9, priceHint: "-1000 to -2000" },
+};
+
+// =========================================================================
+// State
+// =========================================================================
+const state = {
+  date: ymdLocal(new Date()),
+  line: localStorage.getItem("su_line") || "3.5",
+  leagues: loadLeaguePrefs(),
+  onlyQual: true,
+  odds: {},          // matchId -> american odds string (persisted)
+};
+try { Object.assign(state.odds, JSON.parse(localStorage.getItem("su_odds") || "{}")); } catch {}
+if (!LINE_CFG[state.line]) state.line = "3.5";
+
+function loadLeaguePrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("su_leagues"));
+    if (saved && typeof saved === "object") return saved;
+  } catch {}
+  // default: big five on, rest off
+  return { "eng.1": true, "esp.1": true, "ita.1": true, "ger.1": true, "fra.1": true,
+           "por.1": false, "ned.1": false, "eng.2": false, "usa.1": false };
+}
+
+// In-memory caches
+const standingsCache = {};   // league -> { teamId: {gf,ga,gp,gfpg,gapg,name} }
+const historyCache = {};     // `${league}:${teamId}` -> [{date, gf, ga, total, oppId, completed}]
+
+// =========================================================================
+// Utilities
+// =========================================================================
+function ymdLocal(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+function ymdCompact(s) { return s.replace(/-/g, ""); }
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+}
+async function fetchJson(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+function getCache(key, ttl) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const { t, v } = JSON.parse(raw);
+    if (Date.now() - t > ttl) return null;
+    return v;
+  } catch { return null; }
+}
+function setCache(key, v) {
+  try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v })); } catch {}
+}
+// ESPN soccer season "year". For European leagues it's the start year of the
+// Aug–May campaign (2025 => 2025-26). For calendar-year leagues (e.g. MLS) the
+// season is simply the calendar year of the match.
+function seasonYearFor(dateStr, league) {
+  const d = new Date(dateStr + "T12:00:00");
+  if (CALENDAR_YEAR_LEAGUES.has(league)) return d.getFullYear();
+  return d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; // July+ => new season
+}
+
+// =========================================================================
+// Standings -> per-team goals for/against per game (Filters 1 & 2)
+// =========================================================================
+async function loadStandings(league) {
+  if (standingsCache[league]) return standingsCache[league];
+  const ck = `su_std_${league}`;
+  const cached = getCache(ck, TTL_STANDINGS);
+  if (cached) { standingsCache[league] = cached; return cached; }
+
+  const out = {};
+  try {
+    const d = await fetchJson(`${ESPN_V2}/${league}/standings`);
+    const entries = collectEntries(d);
+    for (const e of entries) {
+      const id = e.team?.id;
+      if (!id) continue;
+      const get = n => { const s = (e.stats || []).find(x => x.name === n); return s ? Number(s.value) : null; };
+      const gp = get("gamesPlayed"), gf = get("pointsFor"), ga = get("pointsAgainst");
+      out[id] = {
+        name: e.team.displayName || e.team.shortDisplayName || "",
+        gp, gf, ga,
+        gfpg: gp ? gf / gp : null,
+        gapg: gp ? ga / gp : null,
+      };
+    }
+  } catch (e) { console.warn(`standings ${league} failed`, e); }
+  standingsCache[league] = out;
+  setCache(ck, out);
+  return out;
+}
+// standings entries can be nested under children[].standings.entries or standings.entries
+function collectEntries(d) {
+  const out = [];
+  const walk = node => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node.entries)) out.push(...node.entries);
+    if (node.standings) walk(node.standings);
+    if (Array.isArray(node.children)) node.children.forEach(walk);
+  };
+  walk(d);
+  return out;
+}
+
+// =========================================================================
+// Team schedule history -> form (Filter 4) + head-to-head (Filter 3)
+// =========================================================================
+async function loadTeamHistory(league, teamId, onProgress) {
+  const key = `${league}:${teamId}`;
+  if (historyCache[key]) return historyCache[key];
+  const ck = `su_hist_${league}_${teamId}`;
+  const cached = getCache(ck, TTL_HISTORY);
+  if (cached) { historyCache[key] = cached; return cached; }
+
+  const startSeason = seasonYearFor(state.date, league);
+  const seasons = [];
+  for (let i = 0; i < HISTORY_SEASONS; i++) seasons.push(startSeason - i);
+
+  const byEvent = new Map();
+  for (const yr of seasons) {
+    onProgress && onProgress(`Loading history ${teamId} ${yr}…`);
+    let d;
+    try { d = await fetchJson(`${ESPN}/${league}/teams/${teamId}/schedule?season=${yr}`); }
+    catch { continue; }
+    for (const ev of (d.events || [])) {
+      const comp = (ev.competitions || [])[0];
+      if (!comp) continue;
+      const comps = comp.competitors || [];
+      if (comps.length !== 2) continue;
+      const completed = !!(comp.status?.type?.completed || ev.status?.type?.completed);
+      if (!completed) continue;
+      const me = comps.find(c => c.id === teamId || c.team?.id === teamId);
+      const opp = comps.find(c => c !== me);
+      if (!me || !opp) continue;
+      const gf = scoreVal(me.score), ga = scoreVal(opp.score);
+      if (gf == null || ga == null) continue;
+      byEvent.set(ev.id, {
+        date: (ev.date || comp.date || "").slice(0, 10),
+        gf, ga, total: gf + ga,
+        oppId: opp.id || opp.team?.id || "",
+      });
+    }
+  }
+  const list = [...byEvent.values()].sort((a, b) => (a.date < b.date ? 1 : -1)); // desc
+  historyCache[key] = list;
+  setCache(ck, list);
+  return list;
+}
+function scoreVal(s) {
+  if (s == null) return null;
+  if (typeof s === "object") {
+    if (s.value != null) return Number(s.value);
+    if (s.displayValue != null) return Number(s.displayValue);
+    return null;
+  }
+  const n = Number(String(s).replace(/[^0-9.]/g, ""));
+  return isNaN(n) ? null : n;
+}
+
+// =========================================================================
+// ESPN scoreboard -> fixtures
+// =========================================================================
+async function fetchSlate(leagues, dateStr) {
+  const out = [];
+  for (const lg of leagues) {
+    let d;
+    try { d = await fetchJson(`${ESPN}/${lg}/scoreboard?dates=${ymdCompact(dateStr)}`); }
+    catch (e) { console.warn(`${lg} schedule failed`, e); continue; }
+    for (const ev of (d.events || [])) {
+      const comp = (ev.competitions || [])[0];
+      if (!comp) continue;
+      if ((comp.date || ev.date || "").slice(0, 10) !== dateStr) continue;
+      const comps = comp.competitors || [];
+      if (comps.length !== 2) continue;
+      const teams = comps.map(c => ({
+        id: c.id || c.team?.id,
+        name: c.team?.displayName || c.team?.shortDisplayName || "TBD",
+        short: c.team?.shortDisplayName || c.team?.abbreviation || "",
+        logo: c.team?.logo || "",
+        homeAway: c.homeAway,
+        score: scoreVal(c.score),
+        winner: !!c.winner,
+        formStr: c.form || "",
+      }));
+      // present home first
+      teams.sort((a, b) => (a.homeAway === "home" ? -1 : 1));
+      out.push({
+        league: lg,
+        id: ev.id,
+        date: comp.date || ev.date,
+        state: comp.status?.type?.state || ev.status?.type?.state || "pre",
+        statusDetail: ev.status?.type?.shortDetail || ev.status?.type?.description || "",
+        completed: !!(comp.status?.type?.completed),
+        name: ev.name || ev.shortName || "",
+        teams,
+      });
+    }
+  }
+  return out;
+}
+
+// =========================================================================
+// Evaluate a match against the 4 filters for the active line
+// =========================================================================
+function formUnder(history, maxGoals) {
+  const last = (history || []).slice(0, FORM_WINDOW);
+  const under = last.filter(m => m.total <= maxGoals).length;
+  return { under, n: last.length, results: last };
+}
+function h2hUnder(history, oppId, maxGoals) {
+  const meetings = (history || []).filter(m => m.oppId === oppId).slice(0, H2H_WINDOW);
+  const under = meetings.filter(m => m.total <= maxGoals).length;
+  return { under, n: meetings.length, results: meetings };
+}
+
+function evaluateMatch(m) {
+  const cfg = LINE_CFG[state.line];
+  const std = standingsCache[m.league] || {};
+  const ev = { teams: [], filters: { offense: "unknown", defense: "unknown", h2h: "unknown", form: "unknown" }, qualifies: false, cfg };
+
+  // attach standings + form to each team
+  for (const t of m.teams) {
+    const s = std[t.id] || {};
+    const hist = historyCache[`${m.league}:${t.id}`] || [];
+    ev.teams.push({
+      ...t,
+      gfpg: s.gfpg ?? null, gapg: s.gapg ?? null, gp: s.gp ?? null,
+      form: formUnder(hist, cfg.maxGoals),
+    });
+  }
+
+  // H2H from home team's history (filtered to away opponent)
+  const homeHist = historyCache[`${m.league}:${m.teams[0].id}`] || [];
+  ev.h2h = h2hUnder(homeHist, m.teams[1].id, cfg.maxGoals);
+
+  const [a, b] = ev.teams;
+
+  // Filter 1 — both teams GF/game < 1.5
+  if (a.gfpg != null && b.gfpg != null) {
+    ev.filters.offense = (a.gfpg < GF_MAX && b.gfpg < GF_MAX) ? "pass" : "fail";
+  }
+  // Filter 2 — both teams GA/game < 1.5
+  if (a.gapg != null && b.gapg != null) {
+    ev.filters.defense = (a.gapg < GA_MAX && b.gapg < GA_MAX) ? "pass" : "fail";
+  }
+  // Filter 3 — H2H last 10 meetings under line at required ratio
+  if (ev.h2h.n >= 5) {
+    const ratio = ev.h2h.under / ev.h2h.n;
+    ev.filters.h2h = ratio >= cfg.h2hRatio ? "pass" : "fail";
+  } else if (ev.h2h.n > 0) {
+    ev.filters.h2h = "unknown"; // too few meetings to grade
+  }
+  // Filter 4 — both teams trending under (majority of last 5)
+  if (a.form.n >= 3 && b.form.n >= 3) {
+    const aTrend = a.form.under / a.form.n > 0.5;
+    const bTrend = b.form.under / b.form.n > 0.5;
+    ev.filters.form = (aTrend && bTrend) ? "pass" : "fail";
+  }
+
+  const f = ev.filters;
+  ev.qualifies = f.offense === "pass" && f.defense === "pass" && f.h2h === "pass" && f.form === "pass";
+  return ev;
+}
+
+// =========================================================================
+// EV math
+// =========================================================================
+function americanToProb(odds) {
+  const o = parseFloat(String(odds).replace(/[^0-9.+-]/g, ""));
+  if (isNaN(o) || o === 0) return null;
+  return o > 0 ? 100 / (o + 100) : (-o) / (-o + 100);
+}
+function probToAmerican(p) {
+  if (p <= 0 || p >= 1) return "—";
+  return p >= 0.5 ? `-${Math.round(100 * p / (1 - p))}` : `+${Math.round(100 * (1 - p) / p)}`;
+}
+function evPerUnit(americanOdds, trueProb) {
+  const o = parseFloat(String(americanOdds).replace(/[^0-9.+-]/g, ""));
+  if (isNaN(o) || o === 0) return null;
+  const profit = o > 0 ? o / 100 : 100 / (-o);
+  return trueProb * profit - (1 - trueProb) * 1;
+}
+
+// =========================================================================
+// Rendering
+// =========================================================================
+function pct0(x) { return x == null ? "—" : (x * 100).toFixed(0) + "%"; }
+function num1(x) { return x == null ? "—" : x.toFixed(2); }
+
+function fchip(label, status, detail) {
+  const ico = status === "pass" ? "✓" : status === "fail" ? "✕" : "?";
+  return `<span class="fchip ${status}" title="${escapeHtml(detail || "")}"><span class="ico">${ico}</span>${escapeHtml(label)}</span>`;
+}
+
+function teamRowHtml(t, m, cfg) {
+  const logo = t.logo ? `<img class="crest" src="${escapeHtml(t.logo)}" alt="">` : `<span class="crest"></span>`;
+  const stats = [];
+  if (t.gfpg != null) {
+    const cls = t.gfpg < GF_MAX ? "good" : "bad";
+    stats.push(`<span class="stat ${cls}" title="goals scored per game (${t.gp||0} GP)"><span class="lbl">GF/g</span>${num1(t.gfpg)}</span>`);
+  } else stats.push(`<span class="stat na"><span class="lbl">GF/g</span>—</span>`);
+  if (t.gapg != null) {
+    const cls = t.gapg < GA_MAX ? "good" : "bad";
+    stats.push(`<span class="stat ${cls}" title="goals conceded per game (${t.gp||0} GP)"><span class="lbl">GA/g</span>${num1(t.gapg)}</span>`);
+  } else stats.push(`<span class="stat na"><span class="lbl">GA/g</span>—</span>`);
+  if (t.form.n) {
+    const cls = t.form.under / t.form.n > 0.5 ? "good" : "bad";
+    stats.push(`<span class="stat ${cls}" title="last ${t.form.n} matches under ${cfg.line}"><span class="lbl">L5 U${cfg.line}</span>${t.form.under}/${t.form.n}</span>`);
+  } else stats.push(`<span class="stat na"><span class="lbl">L5</span>no data</span>`);
+
+  let right = "";
+  if (m.state !== "pre" && t.score != null) {
+    right = `<div class="matchscore">${t.score}</div>`;
+  }
+  return `
+    <div class="team-row">
+      ${logo}
+      <div class="team-main">
+        <div class="team-line">
+          <span class="team-name">${escapeHtml(t.name)}</span>
+          <span class="ha-tag">${t.homeAway === "home" ? "H" : "A"}</span>
+        </div>
+        <div class="team-stats">${stats.join("")}</div>
+      </div>
+      <div>${right}</div>
+    </div>`;
+}
+
+function verdictHtml(ev) {
+  const f = ev.filters, cfg = ev.cfg;
+  const [a, b] = ev.teams;
+  return `
+    <div class="verdict ${ev.qualifies ? 'qual' : ''}">
+      <div class="filters-row">
+        ${fchip(`Offense <1.5`, f.offense, `both teams GF/game under ${GF_MAX} — ${num1(a.gfpg)} & ${num1(b.gfpg)}`)}
+        ${fchip(`Defense <1.5`, f.defense, `both teams GA/game under ${GA_MAX} — ${num1(a.gapg)} & ${num1(b.gapg)}`)}
+        ${fchip(`H2H ${cfg.h2hNeed}/10`, f.h2h, `${ev.h2h.under}/${ev.h2h.n} last meetings under ${cfg.line} (need ${(cfg.h2hRatio*100)|0}%)`)}
+        ${fchip(`Form L5`, f.form, `both teams' last 5 majority under ${cfg.line}`)}
+      </div>
+    </div>`;
+}
+
+function evBlockHtml(m, ev) {
+  if (!ev.qualifies) return "";
+  const cfg = ev.cfg;
+  const saved = state.odds[m.id] || "";
+  let out = `<span class="ev-out meta">Fair value ≈ <b>${probToAmerican(cfg.trueProb)}</b> (target ${pct0(cfg.trueProb)}). Books ~${cfg.priceHint}. Stake 2–3% of bankroll.</span>`;
+  if (saved) {
+    const imp = americanToProb(saved);
+    const ev1 = evPerUnit(saved, cfg.trueProb);
+    if (imp != null && ev1 != null) {
+      const cls = ev1 > 0 ? "ev-pos" : "ev-neg";
+      out = `<span class="ev-out">Book implies <b>${pct0(imp)}</b> · target <b>${pct0(cfg.trueProb)}</b> · EV/unit <b class="${cls}">${ev1>=0?'+':''}${ev1.toFixed(3)}</b> ${ev1>0?'(+EV ✓)':'(no edge)'}</span>`;
+    }
+  }
+  return `
+    <div class="ev-block" data-mid="${escapeHtml(m.id)}">
+      <div class="ev-row">
+        <label>Book odds (Under ${cfg.line}):</label>
+        <input type="text" class="odds-in" data-mid="${escapeHtml(m.id)}" value="${escapeHtml(saved)}" placeholder="-380" />
+        ${out}
+      </div>
+    </div>`;
+}
+
+function detailsHtml(m, ev) {
+  const cfg = ev.cfg;
+  const teamBlocks = ev.teams.map(t => {
+    const dots = (t.form.results || []).map(r =>
+      `<span class="formdot ${r.total <= cfg.maxGoals ? 'u' : 'o'}" title="${r.date}">${r.gf}-${r.ga}</span>`).join("") || "—";
+    return `
+      <h3>${escapeHtml(t.name)} — last 5</h3>
+      <div class="details-grid">
+        <div class="kv ${t.gfpg!=null&&t.gfpg<GF_MAX?'good':'bad'}"><span class="k">Goals for / game</span><span class="v">${num1(t.gfpg)}</span></div>
+        <div class="kv ${t.gapg!=null&&t.gapg<GA_MAX?'good':'bad'}"><span class="k">Goals against / game</span><span class="v">${num1(t.gapg)}</span></div>
+        <div class="kv"><span class="k">Games played</span><span class="v">${t.gp ?? '—'}</span></div>
+        <div class="kv"><span class="k">L5 under ${cfg.line}</span><span class="v">${t.form.under}/${t.form.n}</span></div>
+      </div>
+      <div class="formline">${dots}</div>`;
+  }).join("");
+
+  const h2hRows = (ev.h2h.results || []).length
+    ? ev.h2h.results.map(r => `
+        <div class="h2h-item">
+          <span class="meta">${r.date}</span>
+          <span>${r.gf}-${r.ga}</span>
+          <span class="tot ${r.total <= cfg.maxGoals ? 'u' : 'o'}">${r.total} ${r.total <= cfg.maxGoals ? 'U' : 'O'}</span>
+        </div>`).join("")
+    : `<span class="meta">No prior meetings found in the available seasons.</span>`;
+
+  return `<div class="details">
+    ${teamBlocks}
+    <h3>Head-to-head (last ${H2H_WINDOW} meetings) — ${ev.h2h.under}/${ev.h2h.n} under ${cfg.line}</h3>
+    <div class="h2h-list">${h2hRows}</div>
+    <div class="meta" style="margin-top:10px">GF/GA from current-season table. Form &amp; H2H from ESPN team schedules (last ${HISTORY_SEASONS} seasons). Totals shown as home-team perspective in each row.</div>
+  </div>`;
+}
+
+function cardHtml(m, ev) {
+  const cfg = ev.cfg;
+  const stateCls = m.state === "in" ? "live" : m.state === "post" ? "final" : "";
+  const statusPill = m.state === "in" ? `<span class="pill live">${escapeHtml(m.statusDetail||'Live')}</span>`
+    : m.state === "post" ? `<span class="pill final">${escapeHtml(m.statusDetail||'Final')}</span>`
+    : `<span class="pill">${escapeHtml(formatTime(m.date))}</span>`;
+  let totalPill = "";
+  if (m.state !== "pre" && m.teams[0].score != null && m.teams[1].score != null) {
+    const tot = m.teams[0].score + m.teams[1].score;
+    const over = tot > cfg.maxGoals;
+    totalPill = `<span class="pill total ${over?'over':''}">${tot} goals · ${over?'OVER':'under'} ${cfg.line}</span>`;
+  }
+  const qualPill = ev.qualifies ? `<span class="pill qual">QUALIFIES U${cfg.line}</span>` : "";
+  return `
+    <div class="card ${stateCls} ${ev.qualifies?'qualifies':''}">
+      <div class="card-head">
+        <span class="pill league">${escapeHtml(leagueAbbr(m.league))}</span>
+        ${statusPill}
+        ${totalPill}
+        ${qualPill}
+        <span class="grow"></span>
+        <span class="league-name">${escapeHtml(LEAGUES[m.league]||m.league)}</span>
+      </div>
+      ${verdictHtml(ev)}
+      ${evBlockHtml(m, ev)}
+      ${ev.teams.map(t => teamRowHtml(t, m, cfg)).join("")}
+      <button class="expand-btn">Details ▾</button>
+      ${detailsHtml(m, ev)}
+    </div>`;
+}
+function leagueAbbr(lg) {
+  return { "eng.1":"EPL","esp.1":"LALIGA","ita.1":"SERIE A","ger.1":"BUND","fra.1":"LIGUE 1","por.1":"PRIMEIRA","ned.1":"EREDIV","eng.2":"EFL CH","usa.1":"MLS" }[lg] || lg.toUpperCase();
+}
+
+// =========================================================================
+// Main render flow
+// =========================================================================
+let currentMatches = [];
+
+async function load() {
+  const statusEl = document.getElementById("status");
+  const gridEl = document.getElementById("grid");
+  const summaryEl = document.getElementById("summary");
+  summaryEl.style.display = "none";
+  gridEl.innerHTML = "";
+  statusEl.className = "status";
+  statusEl.innerHTML = `<div class="spinner"></div><div class="progress" id="prog">Loading…</div>`;
+  const setProg = t => { const p = document.getElementById("prog"); if (p) p.textContent = t; };
+
+  const leagues = Object.keys(LEAGUES).filter(lg => state.leagues[lg]);
+  if (!leagues.length) { statusEl.innerHTML = "Select at least one league."; return; }
+
+  try {
+    setProg(`Loading fixtures for ${state.date}…`);
+    const slate = await fetchSlate(leagues, state.date);
+    if (!slate.length) {
+      currentMatches = [];
+      render();
+      document.getElementById("updatedAt").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      return;
+    }
+
+    // standings per league with fixtures
+    const usedLeagues = [...new Set(slate.map(m => m.league))];
+    for (const lg of usedLeagues) {
+      setProg(`Loading ${leagueAbbr(lg)} table…`);
+      await loadStandings(lg);
+    }
+
+    // team histories (form + H2H) — each team once
+    const teamKeys = [];
+    for (const m of slate) for (const t of m.teams) teamKeys.push([m.league, t.id]);
+    const uniq = [...new Map(teamKeys.map(([lg, id]) => [`${lg}:${id}`, [lg, id]])).values()];
+    let done = 0;
+    for (const [lg, id] of uniq) {
+      setProg(`Loading team form & H2H… ${++done}/${uniq.length}`);
+      await loadTeamHistory(lg, id);
+    }
+
+    currentMatches = slate.map(m => ({ m, ev: evaluateMatch(m) }));
+    render();
+    document.getElementById("updatedAt").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+  } catch (e) {
+    statusEl.className = "status err";
+    statusEl.textContent = `Error: ${e.message}`;
+  }
+}
+
+function reevaluate() {
+  // recompute filters without refetching (e.g. line toggle)
+  currentMatches = currentMatches.map(({ m }) => ({ m, ev: evaluateMatch(m) }));
+  render();
+}
+
+function render() {
+  const gridEl = document.getElementById("grid");
+  const statusEl = document.getElementById("status");
+  const summaryEl = document.getElementById("summary");
+  const cfg = LINE_CFG[state.line];
+
+  let list = currentMatches.filter(x => state.leagues[x.m.league]);
+  if (state.onlyQual) list = list.filter(x => x.ev.qualifies);
+
+  list.sort((A, B) => {
+    if (A.ev.qualifies !== B.ev.qualifies) return A.ev.qualifies ? -1 : 1;
+    const so = s => s === "in" ? 0 : s === "pre" ? 1 : 2;
+    if (so(A.m.state) !== so(B.m.state)) return so(A.m.state) - so(B.m.state);
+    return new Date(A.m.date) - new Date(B.m.date);
+  });
+
+  const shown = currentMatches.filter(x => state.leagues[x.m.league]);
+  const total = shown.length;
+  const qual = shown.filter(x => x.ev.qualifies).length;
+  if (total > 0) {
+    summaryEl.style.display = "flex";
+    summaryEl.innerHTML = `
+      <div class="summary-cell"><span class="stat-big">${total}</span><span class="stat-lbl">Matches</span></div>
+      <div class="summary-cell qual"><span class="stat-big">${qual}</span><span class="stat-lbl">Qualify (Under ${cfg.line})</span></div>
+      <div class="summary-cell"><span class="stat-big">${probToAmerican(cfg.trueProb)}</span><span class="stat-lbl">Fair odds @ ${pct0(cfg.trueProb)}</span></div>
+      <span class="grow"></span>
+      <span class="meta">Showing ${list.length} of ${total} · line Under ${cfg.line}</span>`;
+  }
+
+  if (!list.length) {
+    statusEl.className = "status";
+    statusEl.textContent = total === 0 ? "No matches found for this date in the selected leagues." : "No qualifying matches with current filter.";
+    gridEl.innerHTML = "";
+    return;
+  }
+  statusEl.innerHTML = "";
+  gridEl.innerHTML = list.map(x => cardHtml(x.m, x.ev)).join("");
+}
+
+// =========================================================================
+// Events
+// =========================================================================
+document.addEventListener("click", e => {
+  const btn = e.target.closest(".expand-btn");
+  if (btn) {
+    const d = btn.parentElement.querySelector(".details");
+    if (d) { d.classList.toggle("open"); btn.textContent = d.classList.contains("open") ? "Details ▴" : "Details ▾"; }
+  }
+});
+document.addEventListener("input", e => {
+  const inp = e.target.closest(".odds-in");
+  if (inp) {
+    const mid = inp.dataset.mid;
+    const val = inp.value.trim();
+    if (val) state.odds[mid] = val; else delete state.odds[mid];
+    try { localStorage.setItem("su_odds", JSON.stringify(state.odds)); } catch {}
+    const cfg = LINE_CFG[state.line];
+    const block = inp.closest(".ev-block");
+    const out = block.querySelector(".ev-out");
+    const imp = americanToProb(val), ev1 = evPerUnit(val, cfg.trueProb);
+    if (val && imp != null && ev1 != null) {
+      const cls = ev1 > 0 ? "ev-pos" : "ev-neg";
+      out.outerHTML = `<span class="ev-out">Book implies <b>${pct0(imp)}</b> · target <b>${pct0(cfg.trueProb)}</b> · EV/unit <b class="${cls}">${ev1>=0?'+':''}${ev1.toFixed(3)}</b> ${ev1>0?'(+EV ✓)':'(no edge)'}</span>`;
+    }
+  }
+});
+
+function formatTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function setLineBtns() {
+  document.querySelectorAll("#lineSeg .line").forEach(b => b.classList.toggle("on", b.dataset.line === state.line));
+}
+function setLeagueBtns() {
+  document.querySelectorAll("button.toggle[data-lg]").forEach(b => b.classList.toggle("on", !!state.leagues[b.dataset.lg]));
+}
+
+document.getElementById("datePicker").value = state.date;
+document.getElementById("datePicker").addEventListener("change", e => { state.date = e.target.value; load(); });
+document.getElementById("prevDay").addEventListener("click", () => shiftDay(-1));
+document.getElementById("nextDay").addEventListener("click", () => shiftDay(1));
+document.getElementById("todayBtn").addEventListener("click", () => { state.date = ymdLocal(new Date()); document.getElementById("datePicker").value = state.date; load(); });
+document.getElementById("refreshBtn").addEventListener("click", load);
+document.getElementById("onlyQual").addEventListener("change", e => { state.onlyQual = e.target.checked; render(); });
+
+document.querySelectorAll("#lineSeg .line").forEach(b => b.addEventListener("click", () => {
+  state.line = b.dataset.line;
+  localStorage.setItem("su_line", state.line);
+  setLineBtns();
+  reevaluate();
+}));
+document.querySelectorAll("button.toggle[data-lg]").forEach(b => b.addEventListener("click", () => {
+  const lg = b.dataset.lg;
+  state.leagues[lg] = !state.leagues[lg];
+  localStorage.setItem("su_leagues", JSON.stringify(state.leagues));
+  setLeagueBtns();
+  load();
+}));
+
+function shiftDay(n) {
+  const d = new Date(state.date + "T12:00:00");
+  d.setDate(d.getDate() + n);
+  state.date = ymdLocal(d);
+  document.getElementById("datePicker").value = state.date;
+  load();
+}
+
+setLineBtns();
+setLeagueBtns();
+load();
+</script>
+</body>
+</html>
